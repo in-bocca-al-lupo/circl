@@ -23,9 +23,11 @@ const (
 	// Denoted by 'nHat' in the FrodoKEM spec.
 	paramNbar = 8
 
-	// Denoted by 'D' in the FrodoKEM spec. Since q = 2^16, arithmetic
-	// modulo q is the natural uint16 wraparound.
-	logQ = 16
+	// Denoted by 'D' in the FrodoKEM spec. Arithmetic is done modulo 2^16
+	// (the natural uint16 wraparound) and reduced modulo q = 2^logQ with
+	// qMask where needed; for logQ = 16 the reduction is a no-op.
+	logQ  = 16
+	qMask = (1 << logQ) - 1
 
 	// Denoted by 'B' in the FrodoKEM spec.
 	extractedBits = 4
@@ -308,7 +310,7 @@ func mulAddSBPlusE(out *nbarByNbarU16, s *nbarByNU16, b *nByNbarU16, e *nbarByNb
 func mulBS(out *nbarByNbarU16, bp []byte, sT *nbarByNU16) {
 	var bk [paramN]uint16
 	for k := range paramNbar {
-		unpack(bk[:], bp[2*k*paramN:2*(k+1)*paramN])
+		unpack16(bk[:], bp[2*k*paramN:2*(k+1)*paramN])
 		for l := range paramNbar {
 			sl := sT[l*paramN : (l+1)*paramN]
 			var sum uint16
@@ -344,10 +346,10 @@ func ctComparePackedSWAR(lhs *nbarByNSWAR, rhs []byte) int {
 		src := rhs[2*k*paramN : 2*(k+1)*paramN]
 		for m := range rowWords {
 			even, odd := row[2*m], row[2*m+1]
-			v |= uint16(even) ^ binary.BigEndian.Uint16(src[8*m:])
-			v |= uint16(odd) ^ binary.BigEndian.Uint16(src[8*m+2:])
-			v |= uint16(even>>32) ^ binary.BigEndian.Uint16(src[8*m+4:])
-			v |= uint16(odd>>32) ^ binary.BigEndian.Uint16(src[8*m+6:])
+			v |= uint16(even)&qMask ^ binary.BigEndian.Uint16(src[8*m:])
+			v |= uint16(odd)&qMask ^ binary.BigEndian.Uint16(src[8*m+2:])
+			v |= uint16(even>>32)&qMask ^ binary.BigEndian.Uint16(src[8*m+4:])
+			v |= uint16(odd>>32)&qMask ^ binary.BigEndian.Uint16(src[8*m+6:])
 		}
 	}
 	return int((v | -v) >> 15)
@@ -369,15 +371,56 @@ func sample(r []uint16) {
 	}
 }
 
-// pack implements Pack (§6.4) for D = 16: big-endian 16-bit coefficients.
+// pack implements Pack (§6.4): the logQ-bit coefficients of in, reduced
+// modulo q, are concatenated most significant bit first.
 func pack(out []byte, in []uint16) {
+	if logQ == 16 {
+		pack16(out, in)
+		return
+	}
+	var acc uint32
+	bits, j := 0, 0
+	for _, v := range in {
+		acc = acc<<logQ | uint32(v&qMask)
+		bits += logQ
+		for bits >= 8 {
+			bits -= 8
+			out[j] = byte(acc >> bits)
+			j++
+		}
+	}
+}
+
+// unpack implements Unpack (§6.4). Every byte string of the right length
+// is a valid encoding.
+func unpack(out []uint16, in []byte) {
+	if logQ == 16 {
+		unpack16(out, in)
+		return
+	}
+	var acc uint32
+	bits, j := 0, 0
+	for i := range out {
+		for bits < logQ {
+			acc = acc<<8 | uint32(in[j])
+			j++
+			bits += 8
+		}
+		bits -= logQ
+		out[i] = uint16(acc>>bits) & qMask
+	}
+}
+
+// pack16 packs 16-bit coefficients big-endian, which is Pack for logQ = 16
+// and the internal representation of B' otherwise.
+func pack16(out []byte, in []uint16) {
 	for i, v := range in {
 		binary.BigEndian.PutUint16(out[2*i:], v)
 	}
 }
 
-// unpack implements Unpack (§6.4) for D = 16.
-func unpack(out []uint16, in []byte) {
+// unpack16 is the inverse of pack16.
+func unpack16(out []uint16, in []byte) {
 	for i := range out {
 		out[i] = binary.BigEndian.Uint16(in[2*i:])
 	}
@@ -405,7 +448,7 @@ func decodeMessage(out *[secSize]byte, m *nbarByNbarU16) {
 	for g := range paramNbar {
 		var x uint64
 		for j := range 8 {
-			c := (m[g*8+j] + (1 << (logQ - extractedBits - 1))) >> (logQ - extractedBits)
+			c := (m[g*8+j]&qMask + (1 << (logQ - extractedBits - 1))) >> (logQ - extractedBits)
 			x |= uint64(c&mask) << (j * extractedBits)
 		}
 		binary.LittleEndian.PutUint64(buf[:], x)
@@ -449,6 +492,9 @@ func newKeyFromSeed(seed []byte) (*PublicKey, *PrivateKey) {
 
 	// B = A*S + E, with E read from xof.
 	mulAddASPlusE(&pk.matrixB, &pk.seedA, &sk.matrixS, &xof)
+	for i := range pk.matrixB {
+		pk.matrixB[i] &= qMask
+	}
 
 	copy(sk.s[:], seed[:secSize])
 	sk.pk = &pk
@@ -562,7 +608,15 @@ func (pk *PublicKey) EncapsulateTo(ct, ss, seed []byte) {
 	var c nbarByNbarU16
 	pk.encrypt(&bp, &c, &u, G2out[:seedSESize])
 
-	packSWAR(ct[:matrixBpPackedSize], &bp)
+	if logQ == 16 {
+		packSWAR(ct[:matrixBpPackedSize], &bp)
+	} else {
+		var wide [2 * paramN * paramNbar]byte
+		var t nbarByNU16
+		packSWAR(wide[:], &bp)
+		unpack16(t[:], wide[:])
+		pack(ct[:matrixBpPackedSize], t[:])
+	}
 	pack(ct[matrixBpPackedSize:matrixBpPackedSize+matrixCPackedSize], c[:])
 	copy(ct[matrixBpPackedSize+matrixCPackedSize:], salt)
 
@@ -588,7 +642,15 @@ func (sk *PrivateKey) DecapsulateTo(ss, ct []byte) {
 
 	var bbp nbarByNSWAR
 	var c, cc, m nbarByNbarU16
+	// bp holds B' as big-endian 16-bit coefficients, as for logQ = 16.
 	bp := ct[:matrixBpPackedSize]
+	var wide [2 * paramN * paramNbar]byte
+	if logQ != 16 {
+		var t nbarByNU16
+		unpack(t[:], bp)
+		pack16(wide[:], t[:])
+		bp = wide[:]
+	}
 	unpack(c[:], ct[matrixBpPackedSize:matrixBpPackedSize+matrixCPackedSize])
 	salt := ct[matrixBpPackedSize+matrixCPackedSize:]
 
@@ -610,6 +672,9 @@ func (sk *PrivateKey) DecapsulateTo(ss, ct []byte) {
 	//     attack on post-quantum primitives using the Fujisaki-Okamoto
 	//     transformation and its application on FrodoKEM. In CRYPTO 2020.
 	kHat := G2out[seedSESize:]
+	for i := range cc {
+		cc[i] &= qMask
+	}
 	selector := ctComparePackedSWAR(&bbp, bp) | ctCompareU16(c[:], cc[:])
 	subtle.ConstantTimeCopy(selector, kHat, sk.s[:])
 

@@ -7,8 +7,10 @@
 // eFrodoKEM-640-SHAKE in [3]. It draws heavily from the PQClean
 // implementation [2].
 //
-// The frodo976shake and frodo1344shake packages implement the standard
-// (salted) FrodoKEM-976-SHAKE and FrodoKEM-1344-SHAKE, and the efrodo976shake
+// The frodo640shakesalted, frodo976shake and frodo1344shake packages
+// implement the standard (salted) FrodoKEM-640-SHAKE (with scheme name
+// FrodoKEM-640-SHAKE-Salted), FrodoKEM-976-SHAKE and FrodoKEM-1344-SHAKE,
+// and the efrodo976shake
 // and efrodo1344shake packages implement the ephemeral eFrodoKEM-976-SHAKE and
 // eFrodoKEM-1344-SHAKE, as specified in [3] and ISO/IEC 18033-2:2006/Amd 2.
 // They are generated from templates/pkg.templ.go by gen.go.

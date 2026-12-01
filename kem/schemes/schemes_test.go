@@ -179,6 +179,7 @@ func Example_schemes() {
 	// HPKE_KEM_X25519_HKDF_SHA256
 	// HPKE_KEM_X448_HKDF_SHA512
 	// FrodoKEM-640-SHAKE
+	// FrodoKEM-640-SHAKE-Salted
 	// FrodoKEM-976-SHAKE
 	// FrodoKEM-1344-SHAKE
 	// eFrodoKEM-976-SHAKE

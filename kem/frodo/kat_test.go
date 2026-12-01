@@ -27,9 +27,10 @@ func TestPQCgenKATKem(t *testing.T) {
 		// https://github.com/microsoft/PQCrypto-LWEKE/blob/66fc7744c3aae6acfc5fcc587ec7f2cdec48d216/KAT/PQCkemKAT_19888_shake.rsp
 		{"FrodoKEM-640-SHAKE", "FrodoKEM-640-SHAKE", "604a10cfc871dfaed9cb5b057c644ab03b16852cea7f39bc7f9831513b5b1cfa"},
 
-		// Computed from the SHA-256 of FrodoKEM/KAT/PQCkemKAT_{31296,43088}_shake.rsp and
+		// Computed from the SHA-256 of FrodoKEM/KAT/PQCkemKAT_{19888,31296,43088}_shake.rsp and
 		// eFrodoKEM/KAT/PQCkemKAT_{31296,43088}_shake.rsp at
 		// https://github.com/microsoft/PQCrypto-LWEKE/tree/e1edeb3af1
+		{"FrodoKEM-640-SHAKE-Salted", "FrodoKEM-640-SHAKE", "712ed35063d8b8329f610c42d6e3037cd1c24346f85f21651e927d6cb7057b0d"},
 		{"FrodoKEM-976-SHAKE", "FrodoKEM-976-SHAKE", "e29858b32dbd88f926e2a45d3d464812642e1df7cd45fcf9c3db4b4c683f45f0"},
 		{"FrodoKEM-1344-SHAKE", "FrodoKEM-1344-SHAKE", "05cdb3dad681f448da3b86eaa8404e6555593199b4311b6738fcfabf79f288dd"},
 		{"eFrodoKEM-976-SHAKE", "FrodoKEM-976-SHAKE", "32b0ad60047273fb52696f0516acac7ed083e31f5478b416d579ae5e8d8e734c"},

@@ -12,7 +12,7 @@
 //
 // Post-quantum kems:
 //
-//	FrodoKEM-640-SHAKE, FrodoKEM-976-SHAKE, FrodoKEM-1344-SHAKE
+//	FrodoKEM-640-SHAKE, FrodoKEM-640-SHAKE-Salted, FrodoKEM-976-SHAKE, FrodoKEM-1344-SHAKE
 //	eFrodoKEM-976-SHAKE, eFrodoKEM-1344-SHAKE
 //	Kyber512, Kyber768, Kyber1024
 //	ML-KEM-512, ML-KEM-768, ML-KEM-1024
@@ -34,6 +34,7 @@ import (
 	"github.com/cloudflare/circl/kem/frodo/efrodo976shake"
 	"github.com/cloudflare/circl/kem/frodo/frodo1344shake"
 	"github.com/cloudflare/circl/kem/frodo/frodo640shake"
+	"github.com/cloudflare/circl/kem/frodo/frodo640shakesalted"
 	"github.com/cloudflare/circl/kem/frodo/frodo976shake"
 	"github.com/cloudflare/circl/kem/hybrid"
 	"github.com/cloudflare/circl/kem/kyber/kyber1024"
@@ -52,6 +53,7 @@ var allSchemes = [...]kem.Scheme{
 	hpke.KEM_X25519_HKDF_SHA256.Scheme(),
 	hpke.KEM_X448_HKDF_SHA512.Scheme(),
 	frodo640shake.Scheme(),
+	frodo640shakesalted.Scheme(),
 	frodo976shake.Scheme(),
 	frodo1344shake.Scheme(),
 	efrodo976shake.Scheme(),

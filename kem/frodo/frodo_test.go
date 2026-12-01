@@ -15,6 +15,7 @@ import (
 	"github.com/cloudflare/circl/kem/frodo/efrodo976shake"
 	"github.com/cloudflare/circl/kem/frodo/frodo1344shake"
 	"github.com/cloudflare/circl/kem/frodo/frodo640shake"
+	"github.com/cloudflare/circl/kem/frodo/frodo640shakesalted"
 	"github.com/cloudflare/circl/kem/frodo/frodo976shake"
 	"github.com/cloudflare/circl/kem/schemes"
 )
@@ -67,6 +68,16 @@ var allParams = []*frodoParams{
 		typedNilPk: (*frodo640shake.PublicKey)(nil),
 		typedNilSk: (*frodo640shake.PrivateKey)(nil),
 		zeroSk:     new(frodo640shake.PrivateKey),
+	},
+	{
+		// The standard (salted) FrodoKEM-640-SHAKE of the draft.
+		scheme: frodo640shakesalted.Scheme(), shake: sha3.SumSHAKE128,
+		n: 640, logQ: 15, d: 12, secSize: 16, seedSESize: 32, saltSize: 32,
+		skSize: 19888, pkSize: 9616, ctSize: 9752, ssSize: 16,
+		checksPkh: true, canonicalPk: true, nilSafe: true,
+		typedNilPk: (*frodo640shakesalted.PublicKey)(nil),
+		typedNilSk: (*frodo640shakesalted.PrivateKey)(nil),
+		zeroSk:     new(frodo640shakesalted.PrivateKey),
 	},
 	{
 		scheme: frodo976shake.Scheme(), shake: sha3.SumSHAKE256,
@@ -421,14 +432,16 @@ func TestImplicitRejection(t *testing.T) {
 // coefficient skipped by the comparison would be detected.
 func TestRejectionEveryLane(t *testing.T) {
 	forAll(t, func(t *testing.T, p *frodoParams) {
-		if p.logQ != 16 {
-			t.Skip("only the q = 2^16 parameter sets use the packed comparison")
+		if !p.nilSafe {
+			t.Skip("frodo640shake does not use the packed comparison")
 		}
 		f := p.getFixture(t)
 		for k := range 8 {
 			for lane := range 4 {
 				idx := k*p.n + 4*((k*31+lane*7)%(p.n/4)) + lane
-				ct := flipBit(f.ct, 16*idx+15)
+				// Flip the most significant bit of coefficient idx of c1.
+				pos := p.logQ * idx
+				ct := flipBit(f.ct, 8*(pos/8)+7-pos%8)
 				if bytes.Equal(decaps(t, p.scheme, f.sk, ct), f.ss) {
 					t.Fatalf("row %d lane %d: modified ciphertext was accepted", k, lane)
 				}
@@ -440,7 +453,7 @@ func TestRejectionEveryLane(t *testing.T) {
 // TestEqualNil is a regression test: Equal must not panic on nil keys.
 func TestEqualNil(t *testing.T) {
 	forAll(t, func(t *testing.T, p *frodoParams) {
-		if p.logQ != 16 {
+		if !p.nilSafe {
 			t.Skip("frodo640shake is unchanged")
 		}
 		f := p.getFixture(t)
