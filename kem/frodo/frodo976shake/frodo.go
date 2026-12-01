@@ -14,6 +14,7 @@ import (
 
 	"github.com/cloudflare/circl/internal/sha3"
 	"github.com/cloudflare/circl/kem"
+	"github.com/cloudflare/circl/simd/keccakf1600"
 )
 
 const (
@@ -100,9 +101,9 @@ func newShake() sha3.State { return sha3.NewShake256() }
 // expandSeed reads the 16-bit little-endian strings r^(i) of the spec
 // from xof into out.
 func expandSeed(out []uint16, xof *sha3.State) {
-	var buf [2 * paramN]byte
+	var buf [512]byte
 	for len(out) > 0 {
-		n := min(len(out), paramN)
+		n := min(len(out), len(buf)/2)
 		_, _ = xof.Read(buf[:2*n])
 		for i := range n {
 			out[i] = binary.LittleEndian.Uint16(buf[2*i:])
@@ -111,54 +112,187 @@ func expandSeed(out []uint16, xof *sha3.State) {
 	}
 }
 
-// genRow computes row i of A = Gen(seedA) using SHAKE128 (§6.7.2).
-func genRow(row *[paramN]uint16, i int, seedA *[seedASize]byte, xof *sha3.State) {
-	var in [2 + seedASize]byte
-	binary.LittleEndian.PutUint16(in[:], uint16(i))
-	copy(in[2:], seedA[:])
-	xof.Reset()
-	_, _ = xof.Write(in[:])
-	expandSeed(row[:], xof)
+// Number of rows of A generated at once: one per instance of the four-way
+// Keccak-f[1600].
+const rowsPerPass = 4
+
+// Number of 64-bit words holding a row of A, four entries per word.
+const rowWords = paramN / 4
+
+// rowBlock holds rowsPerPass consecutive rows of A, each as 64-bit words
+// holding four consecutive entries, least significant first. paramN is a
+// multiple of 4.
+type rowBlock [rowsPerPass][rowWords]uint64
+
+// The matrix products involving A process two 16-bit entries at a time,
+// held in the low and high 32 bits of a uint64. As products of 16-bit
+// values fit in 32 bits, the low half of x+a*y, where x and y are such
+// words, a is a 16-bit scalar and the halves of x are less than 2^16,
+// does not carry into the high half. Masking the result with swarMask after
+// each such step thus keeps both halves correct modulo q = 2^16.
+const swarMask = 0x0000FFFF0000FFFF
+
+// nbarByNSWAR stores an nbar-by-n matrix with its rows in the above
+// representation: word 2m of a row holds the entries 4m and 4m+2, and word
+// 2m+1 the entries 4m+1 and 4m+3.
+type nbarByNSWAR [paramNbar][2 * rowWords]uint64
+
+// toSWAR converts the four consecutive entries in v into the words of
+// nbarByNSWAR.
+func toSWAR(v uint64) (even, odd uint64) {
+	return v & swarMask, (v >> 16) & swarMask
 }
 
-// mulAddASPlusE computes out = A*S + E, where sT = transpose(S), generating
-// A one row at a time.
-func mulAddASPlusE(out *nByNbarU16, seedA *[seedASize]byte, sT *nbarByNU16, e *nByNbarU16) {
-	var row [paramN]uint16
-	xof := sha3.NewShake128()
-	for i := range paramN {
-		genRow(&row, i, seedA, &xof)
-		for k := range paramNbar {
-			sum := e[i*paramNbar+k]
-			sk := sT[k*paramN : (k+1)*paramN]
-			for j, a := range row {
-				sum += a * sk[j]
-			}
-			out[i*paramNbar+k] = sum
+// rowToSWAR converts a row of entries into the nbarByNSWAR representation.
+func rowToSWAR(out *[2 * rowWords]uint64, in *[paramN]uint16) {
+	for m := range rowWords {
+		out[2*m] = uint64(in[4*m]) | uint64(in[4*m+2])<<32
+		out[2*m+1] = uint64(in[4*m+1]) | uint64(in[4*m+3])<<32
+	}
+}
+
+// useX4 reports whether to generate the rows of A four at a time with the
+// four-way Keccak-f[1600].
+var useX4 = keccakf1600.IsEnabledX4()
+
+// genRows computes rows i, ..., i+rowsPerPass-1 of A = Gen(seedA) using
+// SHAKE128 (§6.7.2): row i is SHAKE128(le16(i) || seedA, 2n bytes) read
+// as 16-bit little-endian entries.
+func genRows(rows *rowBlock, i int, seedA *[seedASize]byte, xof *sha3.State) {
+	if useX4 {
+		genRowsX4(rows, i, seedA)
+		return
+	}
+	var in [2 + seedASize]byte
+	var buf [8 * rowWords]byte
+	copy(in[2:], seedA[:])
+	for r := range rows {
+		binary.LittleEndian.PutUint16(in[:], uint16(i+r))
+		xof.Reset()
+		_, _ = xof.Write(in[:])
+		_, _ = xof.Read(buf[:])
+		for m := range rows[r] {
+			rows[r][m] = binary.LittleEndian.Uint64(buf[8*m:])
 		}
 	}
 }
 
-// mulAddSAPlusE computes out = S'*A + E', generating A one row at a time.
-func mulAddSAPlusE(out *nbarByNU16, s, e []uint16, seedA *[seedASize]byte) {
-	var row [paramN]uint16
+// genRowsX4 is genRows running the four SHAKE128 instances in parallel.
+func genRowsX4(rows *rowBlock, i int, seedA *[seedASize]byte) {
+	// Rate of SHAKE128 in 64-bit lanes.
+	const rate = 168 / 8
+
+	var perm keccakf1600.StateX4
+	state := perm.Initialize(false)
+
+	// Absorb le16(i+r) || seedA (18 bytes), the SHAKE domain separator
+	// 0x1F and the final bit of padding.
+	s0 := binary.LittleEndian.Uint64(seedA[0:])
+	s1 := binary.LittleEndian.Uint64(seedA[6:])
+	s2 := uint64(binary.LittleEndian.Uint16(seedA[14:]))
+	for r := range rows {
+		state[0*4+r] = uint64(uint16(i+r)) | s0<<16
+		state[1*4+r] = s1
+		state[2*4+r] = s2 | 0x1F<<16
+		state[(rate-1)*4+r] = 0x80 << 56
+	}
+
+	for off := 0; off < rowWords; off += rate {
+		perm.Permute()
+		n := min(rate, rowWords-off)
+		for r := range rows {
+			row := rows[r][off : off+n]
+			for l := range row {
+				row[l] = state[4*l+r]
+			}
+		}
+	}
+}
+
+// mulAddASPlusE computes out = A*S + E, where sT = transpose(S), generating
+// A rowsPerPass rows at a time. E is sampled from xofE as needed.
+//
+// Rows i and i+1 of A are processed together: word j of pair holds entry
+// j of row i in its low half and that of row i+1 in its high half (see
+// swarMask).
+func mulAddASPlusE(out *nByNbarU16, seedA *[seedASize]byte, sT *nbarByNU16, xofE *sha3.State) {
+	var rows rowBlock
+	var pair [paramN]uint64
+	var e [rowsPerPass * paramNbar]uint16
 	xof := sha3.NewShake128()
-	copy(out[:], e)
-	for i := range paramN {
-		genRow(&row, i, seedA, &xof)
-		for k := range paramNbar {
-			ski := s[k*paramN+i]
-			ok := out[k*paramN : (k+1)*paramN]
-			for j, a := range row {
-				ok[j] += ski * a
+	for i := 0; i < paramN; i += rowsPerPass {
+		genRows(&rows, i, seedA, &xof)
+		expandSeed(e[:], xofE)
+		sample(e[:])
+		for r := 0; r < rowsPerPass; r += 2 {
+			r0, r1 := &rows[r], &rows[r+1]
+			for m := range rowWords {
+				v, w := r0[m], r1[m]
+				pair[4*m] = v&0xFFFF | (w&0xFFFF)<<32
+				pair[4*m+1] = (v>>16)&0xFFFF | ((w>>16)&0xFFFF)<<32
+				pair[4*m+2] = (v>>32)&0xFFFF | ((w>>32)&0xFFFF)<<32
+				pair[4*m+3] = v>>48 | (w>>48)<<32
+			}
+			// Accumulators for the entries (i+r, k) and (i+r+1, k) of out.
+			var acc [paramNbar]uint64
+			for k := range acc {
+				acc[k] = uint64(e[r*paramNbar+k]) | uint64(e[(r+1)*paramNbar+k])<<32
+			}
+			c0, c1, c2, c3 := acc[0], acc[1], acc[2], acc[3]
+			c4, c5, c6, c7 := acc[4], acc[5], acc[6], acc[7]
+			for j, x := range &pair {
+				c0 = (c0 + x*uint64(sT[0*paramN+j])) & swarMask
+				c1 = (c1 + x*uint64(sT[1*paramN+j])) & swarMask
+				c2 = (c2 + x*uint64(sT[2*paramN+j])) & swarMask
+				c3 = (c3 + x*uint64(sT[3*paramN+j])) & swarMask
+				c4 = (c4 + x*uint64(sT[4*paramN+j])) & swarMask
+				c5 = (c5 + x*uint64(sT[5*paramN+j])) & swarMask
+				c6 = (c6 + x*uint64(sT[6*paramN+j])) & swarMask
+				c7 = (c7 + x*uint64(sT[7*paramN+j])) & swarMask
+			}
+			acc = [paramNbar]uint64{c0, c1, c2, c3, c4, c5, c6, c7}
+			for k, a := range acc {
+				out[(i+r)*paramNbar+k] = uint16(a)
+				out[(i+r+1)*paramNbar+k] = uint16(a >> 32)
+			}
+		}
+	}
+}
+
+// mulAddSAPlusE computes bp = S'*A + bp, generating A rowsPerPass rows at
+// a time.
+func mulAddSAPlusE(bp *nbarByNSWAR, s *nbarByNU16, seedA *[seedASize]byte) {
+	var rows rowBlock
+	var aw [rowsPerPass][2 * rowWords]uint64
+	xof := sha3.NewShake128()
+	for i := 0; i < paramN; i += rowsPerPass {
+		genRows(&rows, i, seedA, &xof)
+		for r := range rows {
+			ar := &aw[r]
+			for m, v := range &rows[r] {
+				ar[2*m], ar[2*m+1] = toSWAR(v)
+			}
+		}
+		a0, a1, a2, a3 := &aw[0], &aw[1], &aw[2], &aw[3]
+		for k := range bp {
+			sk := (*[rowsPerPass]uint16)(s[k*paramN+i:])
+			s0, s1, s2, s3 := uint64(sk[0]), uint64(sk[1]), uint64(sk[2]), uint64(sk[3])
+			bk := &bp[k]
+			for j := range bk {
+				t := bk[j]
+				t = (t + s0*a0[j]) & swarMask
+				t = (t + s1*a1[j]) & swarMask
+				t = (t + s2*a2[j]) & swarMask
+				t = (t + s3*a3[j]) & swarMask
+				bk[j] = t
 			}
 		}
 	}
 }
 
 // mulAddSBPlusE computes out = S'*B + E".
-func mulAddSBPlusE(out *nbarByNbarU16, s []uint16, b *nByNbarU16, e []uint16) {
-	copy(out[:], e)
+func mulAddSBPlusE(out *nbarByNbarU16, s *nbarByNU16, b *nByNbarU16, e *nbarByNbarU16) {
+	*out = *e
 	for k := range paramNbar {
 		sk := s[k*paramN : (k+1)*paramN]
 		for i, ski := range sk {
@@ -170,10 +304,11 @@ func mulAddSBPlusE(out *nbarByNbarU16, s []uint16, b *nByNbarU16, e []uint16) {
 	}
 }
 
-// mulBS computes out = B'*S, where sT = transpose(S).
-func mulBS(out *nbarByNbarU16, bp *nbarByNU16, sT *nbarByNU16) {
+// mulBS computes out = B'*S, where sT = transpose(S) and B' is given packed.
+func mulBS(out *nbarByNbarU16, bp []byte, sT *nbarByNU16) {
+	var bk [paramN]uint16
 	for k := range paramNbar {
-		bk := bp[k*paramN : (k+1)*paramN]
+		unpack(bk[:], bp[2*k*paramN:2*(k+1)*paramN])
 		for l := range paramNbar {
 			sl := sT[l*paramN : (l+1)*paramN]
 			var sum uint16
@@ -183,6 +318,39 @@ func mulBS(out *nbarByNbarU16, bp *nbarByNU16, sT *nbarByNU16) {
 			out[k*paramNbar+l] = sum
 		}
 	}
+}
+
+// packSWAR is pack for a matrix in the nbarByNSWAR representation.
+func packSWAR(out []byte, in *nbarByNSWAR) {
+	for k := range in {
+		row := in[k][:]
+		dst := out[2*k*paramN : 2*(k+1)*paramN]
+		for m := range rowWords {
+			even, odd := row[2*m], row[2*m+1]
+			binary.BigEndian.PutUint16(dst[8*m:], uint16(even))
+			binary.BigEndian.PutUint16(dst[8*m+2:], uint16(odd))
+			binary.BigEndian.PutUint16(dst[8*m+4:], uint16(even>>32))
+			binary.BigEndian.PutUint16(dst[8*m+6:], uint16(odd>>32))
+		}
+	}
+}
+
+// ctComparePackedSWAR returns 0 if lhs equals the matrix packed in rhs and
+// 1 otherwise, in time independent of their contents.
+func ctComparePackedSWAR(lhs *nbarByNSWAR, rhs []byte) int {
+	var v uint16
+	for k := range lhs {
+		row := lhs[k][:]
+		src := rhs[2*k*paramN : 2*(k+1)*paramN]
+		for m := range rowWords {
+			even, odd := row[2*m], row[2*m+1]
+			v |= uint16(even) ^ binary.BigEndian.Uint16(src[8*m:])
+			v |= uint16(odd) ^ binary.BigEndian.Uint16(src[8*m+2:])
+			v |= uint16(even>>32) ^ binary.BigEndian.Uint16(src[8*m+4:])
+			v |= uint16(odd>>32) ^ binary.BigEndian.Uint16(src[8*m+6:])
+		}
+	}
+	return int((v | -v) >> 15)
 }
 
 // sample maps uniform 16-bit strings to the error distribution X using
@@ -266,7 +434,6 @@ func newKeyFromSeed(seed []byte) (*PublicKey, *PrivateKey) {
 
 	var sk PrivateKey
 	var pk PublicKey
-	var E nByNbarU16
 
 	// seedA = SHAKE(z, lenA)
 	xof := newShake()
@@ -278,12 +445,10 @@ func newKeyFromSeed(seed []byte) (*PublicKey, *PrivateKey) {
 	_, _ = xof.Write([]byte{0x5F})
 	_, _ = xof.Write(seed[secSize : secSize+seedSESize])
 	expandSeed(sk.matrixS[:], &xof)
-	expandSeed(E[:], &xof)
 	sample(sk.matrixS[:])
-	sample(E[:])
 
-	// B = A*S + E
-	mulAddASPlusE(&pk.matrixB, &pk.seedA, &sk.matrixS, &E)
+	// B = A*S + E, with E read from xof.
+	mulAddASPlusE(&pk.matrixB, &pk.seedA, &sk.matrixS, &xof)
 
 	copy(sk.s[:], seed[:secSize])
 	sk.pk = &pk
@@ -318,24 +483,31 @@ func GenerateKeyPair(rand io.Reader) (*PublicKey, *PrivateKey, error) {
 
 // encrypt computes B' and C = Enc(pk, u; seedSE), as shared by
 // encapsulation (§7.2) and the re-encryption in decapsulation (§7.3).
-func (pk *PublicKey) encrypt(bp *nbarByNU16, c *nbarByNbarU16, u *[secSize]byte, seedSE []byte) {
-	var r [2*paramN*paramNbar + paramNbar*paramNbar]uint16
-	sp := r[:paramN*paramNbar]
-	ep := r[paramN*paramNbar : 2*paramN*paramNbar]
-	epp := r[2*paramN*paramNbar:]
+func (pk *PublicKey) encrypt(bp *nbarByNSWAR, c *nbarByNbarU16, u *[secSize]byte, seedSE []byte) {
+	var sp nbarByNU16
+	var epp nbarByNbarU16
 
+	// S' || E' || E" from SHAKE(0x96 || seedSE). E' is stored in bp.
 	xof := newShake()
 	_, _ = xof.Write([]byte{0x96})
 	_, _ = xof.Write(seedSE)
-	expandSeed(r[:], &xof)
-	sample(r[:])
+	expandSeed(sp[:], &xof)
+	sample(sp[:])
+	var ep [paramN]uint16
+	for k := range bp {
+		expandSeed(ep[:], &xof)
+		sample(ep[:])
+		rowToSWAR(&bp[k], &ep)
+	}
+	expandSeed(epp[:], &xof)
+	sample(epp[:])
 
 	// B' = S'*A + E'
-	mulAddSAPlusE(bp, sp, ep, &pk.seedA)
+	mulAddSAPlusE(bp, &sp, &pk.seedA)
 
 	// C = S'*B + E" + Encode(u)
 	var v nbarByNbarU16
-	mulAddSBPlusE(&v, sp, &pk.matrixB, epp)
+	mulAddSBPlusE(&v, &sp, &pk.matrixB, &epp)
 	encodeMessage(c, u)
 	for i := range c {
 		c[i] += v[i]
@@ -386,11 +558,11 @@ func (pk *PublicKey) EncapsulateTo(ct, ss, seed []byte) {
 	var G2out [seedSESize + secSize]byte
 	g2(&G2out, pkh[:], u[:], salt)
 
-	var bp nbarByNU16
+	var bp nbarByNSWAR
 	var c nbarByNbarU16
 	pk.encrypt(&bp, &c, &u, G2out[:seedSESize])
 
-	pack(ct[:matrixBpPackedSize], bp[:])
+	packSWAR(ct[:matrixBpPackedSize], &bp)
 	pack(ct[matrixBpPackedSize:matrixBpPackedSize+matrixCPackedSize], c[:])
 	copy(ct[matrixBpPackedSize+matrixCPackedSize:], salt)
 
@@ -414,14 +586,14 @@ func (sk *PrivateKey) DecapsulateTo(ss, ct []byte) {
 		panic("ss must be of length SharedKeySize")
 	}
 
-	var bp, bbp nbarByNU16
+	var bbp nbarByNSWAR
 	var c, cc, m nbarByNbarU16
-	unpack(bp[:], ct[:matrixBpPackedSize])
+	bp := ct[:matrixBpPackedSize]
 	unpack(c[:], ct[matrixBpPackedSize:matrixBpPackedSize+matrixCPackedSize])
 	salt := ct[matrixBpPackedSize+matrixCPackedSize:]
 
 	// M = C - B'*S, u' = Decode(M)
-	mulBS(&m, &bp, &sk.matrixS)
+	mulBS(&m, bp, &sk.matrixS)
 	for i := range m {
 		m[i] = c[i] - m[i]
 	}
@@ -438,7 +610,7 @@ func (sk *PrivateKey) DecapsulateTo(ss, ct []byte) {
 	//     attack on post-quantum primitives using the Fujisaki-Okamoto
 	//     transformation and its application on FrodoKEM. In CRYPTO 2020.
 	kHat := G2out[seedSESize:]
-	selector := ctCompareU16(bp[:], bbp[:]) | ctCompareU16(c[:], cc[:])
+	selector := ctComparePackedSWAR(&bbp, bp) | ctCompareU16(c[:], cc[:])
 	subtle.ConstantTimeCopy(selector, kHat, sk.s[:])
 
 	// ss = SHAKE(c1 || c2 || salt || kHat, lensec)
