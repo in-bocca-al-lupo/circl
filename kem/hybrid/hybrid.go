@@ -35,6 +35,7 @@ import (
 
 	"github.com/cloudflare/circl/internal/sha3"
 	"github.com/cloudflare/circl/kem"
+	"github.com/cloudflare/circl/kem/frodo/frodo976shake"
 	"github.com/cloudflare/circl/kem/kyber/kyber1024"
 	"github.com/cloudflare/circl/kem/kyber/kyber512"
 	"github.com/cloudflare/circl/kem/kyber/kyber768"
@@ -61,6 +62,84 @@ func P256Kyber768Draft00() kem.Scheme { return p256Kyber768Draft00 }
 // Returns the hybrid KEM of ML-KEM-768 and X25519.
 // https://www.ietf.org/archive/id/draft-kwiatkowski-tls-ecdhe-mlkem-01.html
 func X25519MLKEM768() kem.Scheme { return xmlkem768 }
+
+// FrodoKEM hybrids.
+//
+// FrodoKEM relies on plain (unstructured) LWE, so pairing it with an
+// elliptic-curve Diffie-Hellman function hedges against both a
+// cryptanalytic advance on structured (Module-)LWE and a quantum adversary.
+//
+// No IETF document defines a concatenation hybrid of X25519 or X448 with
+// FrodoKEM, and the IANA TLS Supported Groups registry has no FrodoKEM
+// entry. The closest existing encoding is that of the TLS hybrid groups of
+// the Open Quantum Safe OpenSSL provider [1], for instance x448_frodo976shake
+// (private-use codepoint 65070 = 0xFE2E) and x25519_frodo640shake (65064).
+// oqs-provider (oqsprov/oqs_hyb_kem.c) puts the classical part first in the
+// public key, the ciphertext and the shared secret of these groups, unlike
+// X25519MLKEM768, where the reverse_share flag puts ML-KEM first. The
+// classical public key and ciphertext are the raw X25519/X448 public keys,
+// and the classical shared secret is the raw X25519/X448 output. This also
+// matches the
+//
+//	concatenated_shared_secret = MyECDH.shared_secret || MyPQKEM.shared_secret
+//
+// of draft-ietf-tls-hybrid-design-16 §3.3 [2]. So for these schemes
+//
+//	public key    = pk_X  || pk_Frodo
+//	ciphertext    = ct_X  || ct_Frodo   (ct_X is the ephemeral X25519/X448 public key)
+//	shared secret = ss_X  || ss_Frodo
+//
+// The FrodoKEM component is the salted FrodoKEM-976-SHAKE of
+// draft-longa-cfrg-frodokem-03 and ISO/IEC 18033-2:2006/Amd 2, which is the
+// "ISO Preliminary Standardization Proposal - 2023/03/14" version of
+// FrodoKEM-976-SHAKE in liboqs (ciphertext of 15792 bytes), not the
+// ephemeral eFrodoKEM-976-SHAKE.
+//
+// Generic KEM combiners that hash the shared secrets together with the
+// ciphertexts and public keys (draft-irtf-cfrg-hybrid-kems [3], and the
+// Chempat combiner of the expired draft-josefsson-ssh-frodokem-00 for SSH)
+// have different wire formats and are not implemented here. As noted in the
+// package documentation, the plain concatenation is only known to be safe
+// when, as in TLS 1.3, the shared secret is fed into a KDF together with a
+// transcript that includes the public keys and ciphertexts.
+//
+// The private key encoding (X25519/X448 scalar || FrodoKEM private key) is
+// specific to CIRCL. Deterministic key derivation and encapsulation expand
+// the seed with SHAKE256, as for all schemes in this package, so they do not
+// reproduce the randomness of any other implementation.
+//
+//	[1] https://github.com/open-quantum-safe/oqs-provider/blob/main/oqs-template/oqs-kem-info.md
+//	[2] https://datatracker.ietf.org/doc/draft-ietf-tls-hybrid-design/16/
+//	[3] https://datatracker.ietf.org/doc/draft-irtf-cfrg-hybrid-kems/
+
+// X25519FrodoKEM976SHAKE returns the hybrid KEM of X25519 and the salted
+// FrodoKEM-976-SHAKE, with the X25519 part first.
+//
+// It uses the layout of the oqs-provider X25519 and X448 FrodoKEM groups,
+// but oqs-provider pairs FrodoKEM-976 with X448 or P-384 only, so this
+// pairing has no TLS codepoint. Its security level is limited to that of
+// X25519 against classical attackers.
+func X25519FrodoKEM976SHAKE() kem.Scheme { return xfrodo976shake }
+
+// X448FrodoKEM976SHAKE returns the hybrid KEM of X448 and the salted
+// FrodoKEM-976-SHAKE, with the X448 part first.
+//
+// Its public keys, ciphertexts and shared secrets are encoded as those of
+// the oqs-provider TLS group x448_frodo976shake (private-use codepoint
+// 0xFE2E).
+func X448FrodoKEM976SHAKE() kem.Scheme { return x448frodo976shake }
+
+var xfrodo976shake kem.Scheme = &scheme{
+	"X25519-FrodoKEM-976-SHAKE",
+	x25519Kem,
+	frodo976shake.Scheme(),
+}
+
+var x448frodo976shake kem.Scheme = &scheme{
+	"X448-FrodoKEM-976-SHAKE",
+	x448Kem,
+	frodo976shake.Scheme(),
+}
 
 var p256Kyber768Draft00 kem.Scheme = &scheme{
 	"P256Kyber768Draft00",

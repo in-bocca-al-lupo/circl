@@ -195,5 +195,7 @@ func Example_schemes() {
 	// Kyber1024-X448
 	// P256Kyber768Draft00
 	// X25519MLKEM768
+	// X25519-FrodoKEM-976-SHAKE
+	// X448-FrodoKEM-976-SHAKE
 	// X-Wing
 }

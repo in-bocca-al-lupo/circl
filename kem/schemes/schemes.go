@@ -12,8 +12,17 @@
 //
 // Post-quantum kems:
 //
-//	FrodoKEM-640-SHAKE
+//	FrodoKEM-640-SHAKE, FrodoKEM-976-SHAKE, FrodoKEM-1344-SHAKE
+//	eFrodoKEM-976-SHAKE, eFrodoKEM-1344-SHAKE
 //	Kyber512, Kyber768, Kyber1024
+//	ML-KEM-512, ML-KEM-768, ML-KEM-1024
+//
+// Hybrid kems:
+//
+//	Kyber512-X25519, Kyber768-X25519, Kyber768-X448, Kyber1024-X448
+//	P256Kyber768Draft00, X25519MLKEM768
+//	X25519-FrodoKEM-976-SHAKE, X448-FrodoKEM-976-SHAKE
+//	X-Wing
 package schemes
 
 import (
@@ -59,6 +68,8 @@ var allSchemes = [...]kem.Scheme{
 	hybrid.Kyber1024X448(),
 	hybrid.P256Kyber768Draft00(),
 	hybrid.X25519MLKEM768(),
+	hybrid.X25519FrodoKEM976SHAKE(),
+	hybrid.X448FrodoKEM976SHAKE(),
 	xwing.Scheme(),
 }
 
