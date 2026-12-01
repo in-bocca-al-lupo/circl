@@ -709,6 +709,9 @@ func (sk *PrivateKey) Equal(other kem.PrivateKey) bool {
 	if !ok {
 		return false
 	}
+	if sk == nil || oth == nil {
+		return sk == oth
+	}
 	if sk.pk == nil && oth.pk == nil {
 		return true
 	}

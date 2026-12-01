@@ -5,6 +5,7 @@ import (
 	"crypto/sha3"
 	"encoding/binary"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -411,6 +412,41 @@ func TestImplicitRejection(t *testing.T) {
 			if !bytes.Equal(ss1, want) {
 				t.Fatalf("%s: ss != SHAKE(c' || s)", what)
 			}
+		}
+	})
+}
+
+// TestRejectionEveryLane flips one coefficient of c1 in every row and in
+// every position of the packed comparison used by decapsulation, so that a
+// coefficient skipped by the comparison would be detected.
+func TestRejectionEveryLane(t *testing.T) {
+	forAll(t, func(t *testing.T, p *frodoParams) {
+		if p.logQ != 16 {
+			t.Skip("only the q = 2^16 parameter sets use the packed comparison")
+		}
+		f := p.getFixture(t)
+		for k := range 8 {
+			for lane := range 4 {
+				idx := k*p.n + 4*((k*31+lane*7)%(p.n/4)) + lane
+				ct := flipBit(f.ct, 16*idx+15)
+				if bytes.Equal(decaps(t, p.scheme, f.sk, ct), f.ss) {
+					t.Fatalf("row %d lane %d: modified ciphertext was accepted", k, lane)
+				}
+			}
+		}
+	})
+}
+
+// TestEqualNil is a regression test: Equal must not panic on nil keys.
+func TestEqualNil(t *testing.T) {
+	forAll(t, func(t *testing.T, p *frodoParams) {
+		if p.logQ != 16 {
+			t.Skip("frodo640shake is unchanged")
+		}
+		f := p.getFixture(t)
+		typedNil := reflect.Zero(reflect.TypeOf(f.sk)).Interface().(kem.PrivateKey)
+		if f.sk.Equal(typedNil) || typedNil.Equal(f.sk) || !typedNil.Equal(typedNil) {
+			t.Fatal("wrong Equal result for a nil private key")
 		}
 	})
 }
