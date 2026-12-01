@@ -21,7 +21,11 @@ import (
 
 	"github.com/cloudflare/circl/hpke"
 	"github.com/cloudflare/circl/kem"
+	"github.com/cloudflare/circl/kem/frodo/efrodo1344shake"
+	"github.com/cloudflare/circl/kem/frodo/efrodo976shake"
+	"github.com/cloudflare/circl/kem/frodo/frodo1344shake"
 	"github.com/cloudflare/circl/kem/frodo/frodo640shake"
+	"github.com/cloudflare/circl/kem/frodo/frodo976shake"
 	"github.com/cloudflare/circl/kem/hybrid"
 	"github.com/cloudflare/circl/kem/kyber/kyber1024"
 	"github.com/cloudflare/circl/kem/kyber/kyber512"
@@ -39,6 +43,10 @@ var allSchemes = [...]kem.Scheme{
 	hpke.KEM_X25519_HKDF_SHA256.Scheme(),
 	hpke.KEM_X448_HKDF_SHA512.Scheme(),
 	frodo640shake.Scheme(),
+	frodo976shake.Scheme(),
+	frodo1344shake.Scheme(),
+	efrodo976shake.Scheme(),
+	efrodo1344shake.Scheme(),
 	kyber512.Scheme(),
 	kyber768.Scheme(),
 	kyber1024.Scheme(),
