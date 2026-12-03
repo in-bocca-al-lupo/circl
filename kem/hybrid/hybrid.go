@@ -63,7 +63,19 @@ func P256Kyber768Draft00() kem.Scheme { return p256Kyber768Draft00 }
 // https://www.ietf.org/archive/id/draft-kwiatkowski-tls-ecdhe-mlkem-01.html
 func X25519MLKEM768() kem.Scheme { return xmlkem768 }
 
-// FrodoKEM hybrids.
+// X25519FrodoKEM976SHAKE returns the hybrid KEM of X25519 and the salted
+// FrodoKEM-976-SHAKE, with the X25519 part first, encoded as described for
+// X448FrodoKEM976SHAKE.
+//
+// This pairing is experimental: oqs-provider pairs FrodoKEM-976 with X448 or
+// P-384 only, so it has no TLS codepoint, and its security against classical
+// attackers is limited to that of X25519.
+func X25519FrodoKEM976SHAKE() kem.Scheme { return xfrodo976shake }
+
+// X448FrodoKEM976SHAKE returns the hybrid KEM of X448 and the salted
+// FrodoKEM-976-SHAKE, with the X448 part first. Its public keys, ciphertexts
+// and shared secrets are encoded as those of the oqs-provider TLS group
+// x448_frodo976shake (private-use codepoint 0xFE2E).
 //
 // FrodoKEM relies on plain (unstructured) LWE, so pairing it with an
 // elliptic-curve Diffie-Hellman function hedges against both a
@@ -111,22 +123,6 @@ func X25519MLKEM768() kem.Scheme { return xmlkem768 }
 //	[1] https://github.com/open-quantum-safe/oqs-provider/blob/main/oqs-template/oqs-kem-info.md
 //	[2] https://datatracker.ietf.org/doc/draft-ietf-tls-hybrid-design/16/
 //	[3] https://datatracker.ietf.org/doc/draft-irtf-cfrg-hybrid-kems/
-
-// X25519FrodoKEM976SHAKE returns the hybrid KEM of X25519 and the salted
-// FrodoKEM-976-SHAKE, with the X25519 part first.
-//
-// It uses the layout of the oqs-provider X25519 and X448 FrodoKEM groups,
-// but oqs-provider pairs FrodoKEM-976 with X448 or P-384 only, so this
-// pairing has no TLS codepoint. Its security level is limited to that of
-// X25519 against classical attackers.
-func X25519FrodoKEM976SHAKE() kem.Scheme { return xfrodo976shake }
-
-// X448FrodoKEM976SHAKE returns the hybrid KEM of X448 and the salted
-// FrodoKEM-976-SHAKE, with the X448 part first.
-//
-// Its public keys, ciphertexts and shared secrets are encoded as those of
-// the oqs-provider TLS group x448_frodo976shake (private-use codepoint
-// 0xFE2E).
 func X448FrodoKEM976SHAKE() kem.Scheme { return x448frodo976shake }
 
 var xfrodo976shake kem.Scheme = &scheme{
