@@ -105,6 +105,7 @@ jobs:
       - name: Produce Coverage
         run: go test -coverprofile=./coverage.txt ./...
       - name: Upload Codecov
+        if: github.repository == 'cloudflare/circl'
         uses: codecov/codecov-action@v5
         with:
           files: ./coverage.txt

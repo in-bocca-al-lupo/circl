@@ -1,13 +1,9 @@
-<img src=".etc/icon.png" align="right" height="300" width="300"/>
+# circl (experimental FrodoKEM fork)
 
-# CIRCL
+An independent, experimental fork of Cloudflare's CIRCL that adds salted FrodoKEM and
+FrodoKEM hybrids. See the Fork Notice below before using anything from this repository.
 
-[![GitHub release](https://img.shields.io/github/release/cloudflare/circl.svg)](https://GitHub.com/cloudflare/circl/releases/)
-[![CIRCL](https://github.com/cloudflare/circl/workflows/CIRCL/badge.svg)](https://github.com/cloudflare/circl/actions)
-[![GoDoc](https://godoc.org/github.com/cloudflare/circl?status.svg)](https://pkg.go.dev/github.com/cloudflare/circl?tab=overview)
-[![codecov](https://codecov.io/gh/cloudflare/circl/branch/main/graph/badge.svg)](https://codecov.io/gh/cloudflare/circl)
-
-**CIRCL** (Cloudflare Interoperable, Reusable Cryptographic Library) is a collection
+Upstream description: **CIRCL** (Cloudflare Interoperable, Reusable Cryptographic Library) is a collection
 of cryptographic primitives written in Go. The goal of this library is to be used as a tool for
 experimental deployment of cryptographic algorithms targeting Post-Quantum (PQ) and Elliptic
 Curve Cryptography (ECC).
@@ -25,13 +21,18 @@ eFrodoKEM-976/1344-SHAKE from ISO/IEC 18033-2:2006/Amd 2 and
 in `kem/frodo`, and X25519/X448 hybrids with FrodoKEM-976-SHAKE in `kem/hybrid`.
 
 **Warning: this is an experimental research project and is not intended for production use.**
-The new code has not been independently audited. It is tested against the reference test
-vectors and for interoperability with liboqs, oqs-provider and RustCrypto, but no security
-guarantee is given. Report problems in this fork to its maintainer, not to Cloudflare.
+The new code has not been independently audited and no security guarantee is given. What has
+been tested, and which parts of that testing can be reproduced from this repository, is described
+in [TESTING.md](./TESTING.md). Report problems in this fork to its maintainer, not to Cloudflare.
 
 ## Security Disclaimer
 
-🚨 This library is offered as-is, and without a guarantee. Therefore, it is expected that changes in the code, repository, and API occur in the future. We recommend to take caution before using this library in a production application since part of its content is experimental. All security issues must be reported, please notify us immediately following the instructions given in our [Security Policy](https://github.com/cloudflare/circl/security/policy).
+This library is offered as-is, and without a guarantee. Therefore, it is expected that changes in the code, repository, and API occur in the future. Do not use this fork in a production application.
+
+Report security issues in code added or changed by this fork privately through this repository's
+[private vulnerability reporting](https://github.com/in-bocca-al-lupo/circl/security/advisories/new).
+Issues that also affect unchanged upstream code belong to Cloudflare; follow upstream's
+[Security Policy](https://github.com/cloudflare/circl/security/policy).
 
 ### Constant-Time Caveats
 
@@ -44,13 +45,13 @@ leak timing information: [`group/`](./group), [`oprf/`](./oprf),
 
 ## Installation
 
-You can get CIRCL by fetching:
+This fork keeps the upstream module path `github.com/cloudflare/circl`, so `go get` fetches
+upstream CIRCL, not this fork. To use the fork, clone it and point your module at it:
 
 ```sh
-go get -u github.com/cloudflare/circl
+git clone -b frodo-iso https://github.com/in-bocca-al-lupo/circl
+go mod edit -replace github.com/cloudflare/circl=./circl
 ```
-
-Alternatively, look at the [Cloudflare Go](https://github.com/cloudflare/go/tree/cf) fork to see how to integrate CIRCL natively in Go.
 
 ## List of Algorithms
 
@@ -179,13 +180,12 @@ benchmarking:
 
 ## Contributing
 
-To contribute, fork this repository and make your changes, and then make a Pull
-Request. A Pull Request requires approval of the admin team and a successful
-CI build.
+Issues and pull requests about the FrodoKEM additions are welcome on this fork. Contributions to
+CIRCL itself should go to [cloudflare/circl](https://github.com/cloudflare/circl).
 
 ## How to Cite
 
-To cite CIRCL, use one of the following formats and update the version and date you accessed this project.
+The citations below refer to upstream CIRCL, not to this fork. To cite CIRCL, use one of the following formats and update the version and date you accessed this project.
 
 APA Style
 
