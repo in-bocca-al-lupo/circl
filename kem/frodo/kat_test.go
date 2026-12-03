@@ -25,6 +25,7 @@ func TestPQCgenKATKem(t *testing.T) {
 	}{
 		// Computed from:
 		// https://github.com/microsoft/PQCrypto-LWEKE/blob/66fc7744c3aae6acfc5fcc587ec7f2cdec48d216/KAT/PQCkemKAT_19888_shake.rsp
+		// The same file is eFrodoKEM/KAT/PQCkemKAT_19888_shake.rsp at e1edeb3af1.
 		{"FrodoKEM-640-SHAKE", "FrodoKEM-640-SHAKE", "604a10cfc871dfaed9cb5b057c644ab03b16852cea7f39bc7f9831513b5b1cfa"},
 
 		// Computed from the SHA-256 of FrodoKEM/KAT/PQCkemKAT_{19888,31296,43088}_shake.rsp and

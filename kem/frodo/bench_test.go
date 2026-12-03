@@ -7,6 +7,7 @@ import (
 )
 
 var benchSchemes = []string{
+	"FrodoKEM-640-SHAKE-Salted",
 	"FrodoKEM-976-SHAKE",
 	"FrodoKEM-1344-SHAKE",
 	"eFrodoKEM-976-SHAKE",

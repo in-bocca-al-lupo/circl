@@ -8,12 +8,15 @@
 // implementation [2].
 //
 // The frodo640shakesalted, frodo976shake and frodo1344shake packages
-// implement the standard (salted) FrodoKEM-640-SHAKE (with scheme name
-// FrodoKEM-640-SHAKE-Salted), FrodoKEM-976-SHAKE and FrodoKEM-1344-SHAKE,
-// and the efrodo976shake
-// and efrodo1344shake packages implement the ephemeral eFrodoKEM-976-SHAKE and
-// eFrodoKEM-1344-SHAKE, as specified in [3] and ISO/IEC 18033-2:2006/Amd 2.
-// They are generated from templates/pkg.templ.go by gen.go.
+// implement the standard (salted) FrodoKEM-640-SHAKE, FrodoKEM-976-SHAKE and
+// FrodoKEM-1344-SHAKE, and the efrodo976shake and efrodo1344shake packages
+// implement the ephemeral eFrodoKEM-976-SHAKE and eFrodoKEM-1344-SHAKE, as
+// specified in [3] and ISO/IEC 18033-2:2006/Amd 2. They are generated from
+// templates/pkg.templ.go by gen.go.
+//
+// The scheme name FrodoKEM-640-SHAKE-Salted is specific to this library:
+// the specification and liboqs call that scheme FrodoKEM-640-SHAKE, a name
+// this library already uses for the round 3 (ephemeral) variant.
 //
 // The salted and ephemeral packages above are experimental research code that
 // has not been independently audited, and they are not intended for production use.
