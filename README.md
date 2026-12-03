@@ -12,6 +12,23 @@ of cryptographic primitives written in Go. The goal of this library is to be use
 experimental deployment of cryptographic algorithms targeting Post-Quantum (PQ) and Elliptic
 Curve Cryptography (ECC).
 
+## Fork Notice
+
+This repository is an independent fork of [cloudflare/circl](https://github.com/cloudflare/circl).
+It is not affiliated with, maintained by, or endorsed by Cloudflare. The original code is
+Copyright (c) 2019 Cloudflare and is redistributed under its BSD 3-Clause license (see
+[LICENSE](./LICENSE)); changes made in this fork are offered under the same license.
+
+The fork adds the salted (standard) FrodoKEM-640/976/1344-SHAKE and the ephemeral
+eFrodoKEM-976/1344-SHAKE from ISO/IEC 18033-2:2006/Amd 2 and
+[draft-longa-cfrg-frodokem](https://datatracker.ietf.org/doc/draft-longa-cfrg-frodokem/)
+in `kem/frodo`, and X25519/X448 hybrids with FrodoKEM-976-SHAKE in `kem/hybrid`.
+
+**Warning: this is an experimental research project and is not intended for production use.**
+The new code has not been independently audited. It is tested against the reference test
+vectors and for interoperability with liboqs, oqs-provider and RustCrypto, but no security
+guarantee is given. Report problems in this fork to its maintainer, not to Cloudflare.
+
 ## Security Disclaimer
 
 🚨 This library is offered as-is, and without a guarantee. Therefore, it is expected that changes in the code, repository, and API occur in the future. We recommend to take caution before using this library in a production application since part of its content is experimental. All security issues must be reported, please notify us immediately following the instructions given in our [Security Policy](https://github.com/cloudflare/circl/security/policy).

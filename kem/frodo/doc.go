@@ -15,6 +15,9 @@
 // eFrodoKEM-1344-SHAKE, as specified in [3] and ISO/IEC 18033-2:2006/Amd 2.
 // They are generated from templates/pkg.templ.go by gen.go.
 //
+// The salted and ephemeral packages above are experimental research code that
+// has not been independently audited, and they are not intended for production use.
+//
 // FrodoKEM is based on the plain (unstructured) Learning With Errors problem,
 // so it does not rely on the algebraic ring or module structure that
 // ML-KEM uses.
