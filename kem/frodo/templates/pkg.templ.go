@@ -64,7 +64,7 @@ const (
 )
 
 const (
-	// Size of seed for NewKeyFromSeed.
+	// Size of seed for DeriveKeyPair.
 	// = len(s) + len(seedSE) + len(z).
 	KeySeedSize = secSize + seedSESize + seedASize
 
@@ -147,7 +147,8 @@ type rowBlock [rowsPerPass][rowWords]uint64
 // values fit in 32 bits, the low half of x+a*y, where x and y are such
 // words, a is a 16-bit scalar and the halves of x are less than 2^16,
 // does not carry into the high half. Masking the result with swarMask after
-// each such step thus keeps both halves correct modulo q = 2^16.
+// each such step thus keeps both halves correct modulo 2^16, and hence
+// modulo q.
 const swarMask = 0x0000FFFF0000FFFF
 
 // nbarByNSWAR stores an nbar-by-n matrix with its rows in the above
@@ -482,7 +483,7 @@ func ctCompareU16(lhs, rhs []uint16) int {
 	return int((v | -v) >> 15)
 }
 
-// NewKeyFromSeed derives a public/private keypair deterministically
+// newKeyFromSeed derives a public/private keypair deterministically
 // from the given seed = s || seedSE || z (KeyGenInternal, §7.1.1).
 //
 // Panics if seed is not of length KeySeedSize.
@@ -528,9 +529,9 @@ func (pk *PublicKey) hash(out *[secSize]byte) {
 	_, _ = xof.Read(out[:])
 }
 
-// GenerateKeyPair generates public and private keys using entropy from rand.
+// generateKeyPair generates public and private keys using entropy from rand.
 // If rand is nil, crypto/rand.Reader will be used.
-func GenerateKeyPair(rand io.Reader) (*PublicKey, *PrivateKey, error) {
+func generateKeyPair(rand io.Reader) (*PublicKey, *PrivateKey, error) {
 	var seed [KeySeedSize]byte
 	if rand == nil {
 		rand = cryptoRand.Reader
@@ -748,7 +749,7 @@ func (pk *PublicKey) Pack(buf []byte) {
 }
 
 // Unpacks pk from buf. Every byte string of length PublicKeySize is a valid
-// public key since q = 2^16.
+// public key since each packed entry is exactly logQ bits, so already < q.
 //
 // Panics if buf is not of size PublicKeySize.
 func (pk *PublicKey) Unpack(buf []byte) {
@@ -827,7 +828,7 @@ func (pk *PublicKey) MarshalBinary() ([]byte, error) {
 }
 
 func (*scheme) GenerateKeyPair() (kem.PublicKey, kem.PrivateKey, error) {
-	return GenerateKeyPair(cryptoRand.Reader)
+	return generateKeyPair(cryptoRand.Reader)
 }
 
 func (*scheme) DeriveKeyPair(seed []byte) (kem.PublicKey, kem.PrivateKey) {
